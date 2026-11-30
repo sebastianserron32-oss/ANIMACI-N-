@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Daniela rumbo a Le Club</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Bangers&display=block" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: #e9e8e6; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+// Animación 16:9 estilo "flipbook": stickman con líneas temblorosas sobre papel arrugado.
+const W = 1920, H = 1080, GROUND = 880;
+const DURATION = 12.5;
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+
+// ---------- utilidades ----------
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const ease = k => k < 0 ? 0 : k > 1 ? 1 : k * k * (3 - 2 * k);
+const prog = (t, a, b) => clamp((t - a) / (b - a), 0, 1);
+function hash(n) { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }
+let BOIL = 0;                       // cambia 12 veces por segundo → líneas que "hierven"
+const jit = (i, amp) => (hash(i * 13.37 + BOIL * 7.77) - 0.5) * 2 * amp;
+
+// línea temblorosa a mano alzada
+function wline(pts, lw = 9, color = '#111', amp = 2.2, id = 0) {
+  ctx.save();
+  ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  const p = pts.map((q, i) => [q[0] + jit(id + i * 2, amp), q[1] + jit(id + i * 2 + 1, amp)]);
+  ctx.moveTo(p[0][0], p[0][1]);
+  if (p.length === 2) ctx.lineTo(p[1][0], p[1][1]);
+  for (let i = 1; i < p.length - 1; i++) {
+    const mx = (p[i][0] + p[i + 1][0]) / 2, my = (p[i][1] + p[i + 1][1]) / 2;
+    ctx.quadraticCurveTo(p[i][0], p[i][1], i === p.length - 2 ? p[i + 1][0] : mx, i === p.length - 2 ? p[i + 1][1] : my);
+  }
+  ctx.stroke(); ctx.restore();
+}
+function wcircle(x, y, r, lw = 9, color = '#111', fill = null, id = 0) {
+  const pts = []; const n = 22;
+  for (let i = 0; i <= n + 1; i++) {
+    const a = i / n * Math.PI * 2 - 0.3;
+    const rr = r + jit(id + i, r * 0.025);
+    pts.push([x + Math.cos(a) * rr, y + Math.sin(a) * rr]);
+  }
+  if (fill) {
+    ctx.save(); ctx.fillStyle = fill; ctx.beginPath();
+    pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    ctx.fill(); ctx.restore();
+  }
+  wline(pts, lw, color, 0, id);
+}
+function wpoly(pts, lw = 9, color = '#111', amp = 2, id = 0) {   // esquinas rectas
+  for (let i = 0; i < pts.length - 1; i++) wline([pts[i], pts[i + 1]], lw, color, amp, id + i * 5);
+}
+function text(str, x, y, size, opts = {}) {
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(opts.rot || 0); ctx.scale(opts.scale || 1, opts.scale || 1);
+  ctx.font = `${size}px ${opts.font || "'Bangers', 'Permanent Marker', sans-serif"}`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  if (opts.glow) { ctx.shadowColor = opts.glow; ctx.shadowBlur = opts.blur || 30; }
+  if (opts.stroke) { ctx.lineWidth = opts.sw || 12; ctx.strokeStyle = opts.stroke; ctx.strokeText(str, 0, 0); }
+  ctx.fillStyle = opts.fill || '#111'; ctx.globalAlpha = opts.alpha ?? 1;
+  ctx.fillText(str, 0, 0);
+  ctx.restore();
+}
+
+// ---------- papel arrugado (se genera una vez) ----------
+const paper = document.createElement('canvas'); paper.width = W; paper.height = H;
+(function makePaper() {
+  const p = paper.getContext('2d');
+  p.fillStyle = '#e8e7e4'; p.fillRect(0, 0, W, H);
+  let s = 1; const r = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  // pliegues: triángulos con sombras suaves
+  for (let i = 0; i < 260; i++) {
+    const x = r() * W, y = r() * H, sz = 80 + r() * 260;
+    p.beginPath(); p.moveTo(x, y);
+    p.lineTo(x + (r() - .5) * sz, y + (r() - .5) * sz);
+    p.lineTo(x + (r() - .5) * sz, y + (r() - .5) * sz);
+    p.closePath();
+    p.fillStyle = r() > .5 ? `rgba(255,255,255,${0.10 + r() * 0.18})` : `rgba(120,118,112,${0.04 + r() * 0.08})`;
+    p.fill();
+  }
+  for (let i = 0; i < 140; i++) {           // arrugas finas
+    const x = r() * W, y = r() * H;
+    p.beginPath(); p.moveTo(x, y);
+    p.lineTo(x + (r() - .5) * 220, y + (r() - .5) * 220);
+    p.strokeStyle = `rgba(90,88,84,${0.06 + r() * 0.08})`; p.lineWidth = 1 + r() * 1.5; p.stroke();
+  }
+  const img = p.getImageData(0, 0, W, H), d = img.data;   // grano
+  for (let i = 0; i < d.length; i += 4) { const n = (r() - .5) * 14; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  p.putImageData(img, 0, 0);
+})();
+
+// ---------- guion ----------
+// posición de Daniela (mundo) por fotogramas clave; la fase del paso sale de la distancia recorrida
+const KEYS = [[0, -160], [2.3, 560], [3.7, 560], [8.7, 2400], [9.3, 2400]];
+function danX(t) {
+  for (let i = 0; i < KEYS.length - 1; i++) {
+    const [t0, x0] = KEYS[i], [t1, x1] = KEYS[i + 1];
+    if (t <= t1) return lerp(x0, x1, clamp((t - t0) / (t1 - t0), 0, 1));
+  }
+  return KEYS[KEYS.length - 1][1];
+}
+const DOOR_X = 2400;
+const T = {
+  drink: [0.9, 2.15], burp: [2.55, 3.5], fart: [4.6, 5.7],
+  doorOpen: [8.7, 9.1], enter: [9.3, 10.3], doorClose: [10.35, 10.7], inBurp: 10.95, title: 11.2,
+};
+const STRIDE = 150; // px por medio paso
+const camX = t => clamp(danX(t) - 760, 0, DOOR_X - 1150);
+const walking = t => (t < 2.3) || (t > 3.7 && t < 8.7) || (t > T.enter[0] && t < T.enter[1]);
+
+// ---------- Daniela ----------
+function drawDaniela(t, sx, groundY, scale = 1) {
+  const dist = danX(t) + (t > T.enter[0] ? (t - T.enter[0]) * 260 : 0);
+  const ph = dist / STRIDE * Math.PI;
+  const w = walking(t) ? 1 : 0;
+  const bob = w ? Math.abs(Math.sin(ph)) * -10 : 0;
+  // saltito durante el pedo
+  const fk = prog(t, T.fart[0], T.fart[0] + 0.35);
+  const hop = Math.sin(fk * Math.PI) * -38;
+  const burpK = prog(t, T.burp[0], T.burp[1]);
+  const lean = t > T.burp[0] && t < T.burp[1] ? -0.10 * Math.sin(burpK * Math.PI) : (t > T.fart[0] && t < T.fart[1] ? 0.07 : 0);
+
+  ctx.save();
+  ctx.translate(sx, groundY + bob + hop);
+  ctx.scale(scale, scale);
+
+  const hip = [0, -190];
+  // piernas
+  const leg = (s, id) => {
+    const a = w ? Math.sin(ph + s) * 0.5 : (s ? 0.12 : -0.12);
+    const knee = [hip[0] + Math.sin(a) * 98, hip[1] + Math.cos(a) * 98];
+    const bend = w ? Math.max(0, Math.sin(ph + s + 1.2)) * 0.6 : 0;
+    const a2 = a - bend;
+    const foot = [knee[0] + Math.sin(a2) * 96, knee[1] + Math.cos(a2) * 96];
+    wline([hip, knee, foot, [foot[0] + 14, foot[1] - 2]], 9, '#111', 1.8, id);
+  };
+  leg(Math.PI, 40); leg(0, 60);
+
+  // torso (con inclinación)
+  ctx.save(); ctx.translate(hip[0], hip[1]); ctx.rotate(lean);
+  const neck = [4, -150];
+  wline([[0, 0], [3, -70], neck], 9, '#111', 1.8, 80);
+  // vestido negro de encaje (trazo) — triángulo suave
+  ctx.save(); ctx.globalAlpha = 0.9;
+  wline([[-2, -128], [-34, 18], [36, 18], [6, -128]], 6, '#111', 2, 90);
+  ctx.restore();
+
+  // bolso rojo colgando del hombro
+  wline([[2, -140], [-30, -40]], 4, '#b3263a', 1.5, 100);
+  ctx.save(); ctx.fillStyle = '#c42a40'; ctx.translate(-34, -44); ctx.rotate(-0.2 + Math.sin(ph) * 0.08 * w);
+  ctx.fillRect(-14, 0, 28, 46); ctx.restore();
+
+  const sh = [3, -138];
+  // brazo trasero (balanceo)
+  const armA = w ? Math.sin(ph) * 0.45 : 0.15;
+  const el1 = [sh[0] - Math.sin(armA) * 72, sh[1] + Math.cos(armA) * 72];
+  wline([sh, el1, [el1[0] - Math.sin(armA - 0.3) * 66, el1[1] + Math.cos(armA - 0.3) * 66]], 9, '#111', 1.8, 110);
+
+  // brazo delantero con la cerveza
+  const dk = Math.max(
+    Math.sin(prog(t, T.drink[0], T.drink[1]) * Math.PI),
+    t > T.doorOpen[0] && t < T.enter[0] + 0.3 ? Math.sin(prog(t, T.doorOpen[0], T.enter[0] + 0.3) * Math.PI) * 0.75 : 0
+  );
+  const drinkFull = clamp(dk * 1.5, 0, 1);
+  const swing = w ? -Math.sin(ph) * 0.35 : -0.1;
+  const upA = lerp(0.35 + swing * 0.4, 2.55, drinkFull);       // brazo superior
+  const foA = lerp(1.1 + swing * 0.3, 3.65, drinkFull);        // antebrazo
+  const el = [sh[0] + Math.sin(upA) * 70, sh[1] + Math.cos(upA) * 70];
+  const hand = [el[0] + Math.sin(foA) * 64, el[1] + Math.cos(foA) * 64];
+  wline([sh, el, hand], 9, '#111', 1.8, 130);
+  // botella
+  const bottleRot = lerp(-0.25, -2.25, drinkFull);
+  ctx.save(); ctx.translate(hand[0], hand[1]); ctx.rotate(bottleRot);
+  ctx.fillStyle = '#6b3510'; ctx.strokeStyle = '#111'; ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(-12, 20); ctx.lineTo(-12, -22); ctx.quadraticCurveTo(-12, -34, -5, -42); ctx.lineTo(-5, -62);
+  ctx.lineTo(5, -62); ctx.lineTo(5, -42); ctx.quadraticCurveTo(12, -34, 12, -22); ctx.lineTo(12, 20); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#f2d36b'; ctx.fillRect(-11, -14, 22, 20);
+  ctx.fillStyle = '#c0392b'; ctx.fillRect(-11, -6, 22, 5);
+  ctx.fillStyle = '#d9d9d9'; ctx.fillRect(-6, -66, 12, 6);
+  ctx.restore();
+
+  // cabeza
+  ctx.save(); ctx.translate(neck[0] + 6, neck[1] - 58);
+  const headTilt = drinkFull * -0.35 + (t > T.fart[0] + 0.2 && t < T.fart[1] ? -0.12 : 0);
+  ctx.rotate(headTilt);
+  // pelo (melena corta tipo bob, castaño claro) — parte trasera
+  ctx.save(); ctx.fillStyle = '#6e4325';
+  ctx.beginPath(); ctx.moveTo(-58, -20); ctx.quadraticCurveTo(-66, 40, -52, 66); ctx.lineTo(-14, 64);
+  ctx.quadraticCurveTo(-30, 20, -20, -40); ctx.closePath(); ctx.fill(); ctx.restore();
+  wcircle(0, 0, 56, 8, '#111', '#e9e8e6', 150);
+  // flequillo / parte superior del pelo
+  ctx.save(); ctx.fillStyle = '#6e4325'; ctx.beginPath();
+  ctx.moveTo(-62, 10); ctx.quadraticCurveTo(-66, -62, 4, -64); ctx.quadraticCurveTo(52, -62, 62, -10);
+  ctx.quadraticCurveTo(30, -42, 8, -34); ctx.quadraticCurveTo(-26, -40, -40, 8); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#111'; ctx.lineWidth = 5; ctx.stroke(); ctx.restore();
+  wline([[-50, 4], [-56, 44], [-48, 68]], 5, '#111', 1.4, 170);
+  wline([[54, -8], [60, 30], [52, 56]], 5, '#111', 1.4, 175);
+  ctx.save(); ctx.fillStyle = '#6e4325'; ctx.beginPath(); ctx.moveTo(54, -8); ctx.quadraticCurveTo(64, 30, 52, 56); ctx.lineTo(46, 30); ctx.closePath(); ctx.fill(); ctx.restore();
+
+  // cara (mira a la derecha)
+  const burping = t > T.burp[0] && t < T.burp[1];
+  const farting = t > T.fart[0] + 0.15 && t < T.fart[1];
+  const sipping = drinkFull > 0.6;
+  if (burping || sipping) {   // ojos apretados
+    wline([[2, -6], [12, -2], [2, 2]], 4, '#111', 0.8, 180);
+    wline([[34, -6], [24, -2], [34, 2]], 4, '#111', 0.8, 185);
+  } else if (farting) {       // ojos de pícara mirando atrás
+    wline([[-2, -4], [12, -6]], 4, '#111', 0.6, 180);
+    wline([[24, -4], [38, -6]], 4, '#111', 0.6, 185);
+    ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(2, 0, 4, 0, 7); ctx.arc(28, 0, 4, 0, 7); ctx.fill();
+  } else {
+    ctx.fillStyle = '#111';
+    ctx.beginPath(); ctx.arc(10, -2, 4.5, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(34, -2, 4.5, 0, 7); ctx.fill();
+  }
+  // lentes redondos dorados (como en la foto)
+  ctx.save(); ctx.strokeStyle = '#a07a2c'; ctx.lineWidth = 3.5;
+  ctx.beginPath(); ctx.arc(8, -1, 16, 0, 7); ctx.stroke();
+  ctx.beginPath(); ctx.arc(38, -1, 14, 0, 7); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(24, -4); ctx.lineTo(24.5, -4); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-8, -3); ctx.lineTo(-30, -6); ctx.stroke();
+  ctx.restore();
+  // boca
+  if (burping) {
+    const o = 9 + Math.sin(burpK * Math.PI) * 9;
+    ctx.fillStyle = '#3a1010'; ctx.beginPath(); ctx.ellipse(30, 28, o * 0.8, o, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 4; ctx.stroke();
+  } else if (sipping) {
+    // la botella tapa la boca
+  } else if (farting) {
+    wline([[16, 26], [30, 32], [42, 22]], 4, '#111', 0.8, 190);   // sonrisa ladeada
+    ctx.fillStyle = 'rgba(230,90,110,0.45)'; ctx.beginPath(); ctx.ellipse(40, 14, 9, 5, 0, 0, 7); ctx.fill();
+  } else {
+    wline([[16, 24], [30, 32], [44, 24]], 4, '#111', 0.8, 190);
+  }
+  ctx.restore();  // cabeza
+  ctx.restore();  // torso
+  ctx.restore();
+}
+
+// ---------- efectos ----------
+function burpFX(t, x, y) {
+  const k = prog(t, T.burp[0], T.burp[1] + 0.45);
+  if (k <= 0 || k >= 1) return;
+  const a = k < 0.8 ? 1 : 1 - (k - 0.8) / 0.2;
+  for (let i = 0; i < 4; i++) {            // ondas de sonido
+    const r = 20 + ((k * 3 + i * 0.25) % 1) * 160;
+    ctx.save(); ctx.globalAlpha = a * (1 - r / 180) * 0.9;
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(x, y, r, -0.7, 0.7); ctx.stroke(); ctx.restore();
+  }
+  const pop = Math.min(1, k * 6);
+  const shake = Math.sin(t * 90) * 4;
+  text('¡BUUUUURP!', x + 250 + shake, y - 120, 130, {
+    rot: -0.12, scale: 0.4 + 0.6 * ease(pop) + Math.sin(k * 40) * 0.02, fill: '#f6c443', stroke: '#111', sw: 14, alpha: a,
+  });
+}
+function fartFX(t, x, y) {
+  const k = prog(t, T.fart[0], T.fart[1] + 1.2);
+  if (k <= 0 || k >= 1) return;
+  // nubes verdes que salen por detrás y se expanden
+  for (let i = 0; i < 9; i++) {
+    const kk = clamp(k * 1.6 - i * 0.05, 0, 1);
+    if (kk <= 0) continue;
+    const px = x - 40 - kk * (120 + i * 22) - i * 10;
+    const py = y - 10 + Math.sin(i * 2.1) * 40 - kk * 50;
+    const r = 24 + kk * (60 + (i % 3) * 20);
+    ctx.save(); ctx.globalAlpha = (1 - kk) * 0.8 + 0.08;
+    ctx.fillStyle = i % 2 ? '#9cc24a' : '#b5d35e';
+    ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fill();
+    ctx.globalAlpha *= 0.9; ctx.strokeStyle = '#4f6b1c'; ctx.lineWidth = 4; ctx.stroke();
+    ctx.restore();
+  }
+  // líneas de olor
+  for (let i = 0; i < 3; i++) {
+    const bx = x - 150 - i * 55, by = y - 80 - k * 90;
+    const pts = []; for (let j = 0; j < 6; j++) pts.push([bx + Math.sin(j * 1.4 + t * 8 + i) * 12, by - j * 22]);
+    ctx.save(); ctx.globalAlpha = Math.sin(k * Math.PI); wline(pts, 5, '#5c7d22', 1.5, 300 + i * 20); ctx.restore();
+  }
+  const pk = prog(t, T.fart[0], T.fart[1] + 0.6);
+  if (pk > 0 && pk < 1) {
+    const a = pk < 0.8 ? 1 : 1 - (pk - 0.8) / 0.2;
+    text('¡PRRRRT!', x - 380 + Math.sin(t * 70) * 5, y - 300, 140, {
+      rot: 0.1, scale: 0.4 + 0.6 * ease(Math.min(1, pk * 6)), fill: '#8bc34a', stroke: '#111', sw: 14, alpha: a,
+    });
+  }
+}
+
+// ---------- escenario ----------
+function lamp(x) {
+  wline([[x, GROUND], [x, GROUND - 420], [x + 60, GROUND - 440]], 7, '#111', 1.5, 500 + x % 97);
+  wline([[x + 40, GROUND - 440], [x + 90, GROUND - 440], [x + 80, GROUND - 420], [x + 50, GROUND - 420], [x + 40, GROUND - 440]], 5, '#111', 1, 520 + x % 91);
+}
+function zonaSign(x) {
+  wline([[x, GROUND], [x, GROUND - 330]], 7, '#111', 1.5, 600);
+  ctx.save(); ctx.translate(x, GROUND - 360); ctx.rotate(jit(610, 0.01));
+  ctx.fillStyle = '#1f4fa3'; ctx.strokeStyle = '#111'; ctx.lineWidth = 5;
+  ctx.fillRect(-110, -36, 220, 72); ctx.strokeRect(-110, -36, 220, 72);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.strokeRect(-102, -28, 204, 56);
+  ctx.restore();
+  text('ZONA 4', x, GROUND - 357, 50, { fill: '#fff' });
+}
+function club(t, x) {   // x = centro de la puerta en pantalla
+  const L = x - 480, R = x + 480, TOP = GROUND - 720;
+  const pulse = t > 5 ? 0.5 + 0.5 * Math.abs(Math.sin(t * Math.PI * 124 / 60)) : 0;
+  // shake cuando eructa desde adentro
+  const sk = prog(t, T.inBurp, T.inBurp + 0.7);
+  const shx = sk > 0 && sk < 1 ? Math.sin(sk * 60) * 8 * (1 - sk) : 0;
+  ctx.save(); ctx.translate(shx, 0);
+  // fachada
+  ctx.fillStyle = '#231419'; ctx.fillRect(L, TOP, R - L, GROUND - TOP);
+  wpoly([[L, GROUND], [L, TOP], [R, TOP], [R, GROUND]], 9, '#111', 2, 700);
+  // techo/cornisa
+  wline([[L - 30, TOP], [R + 30, TOP]], 14, '#111', 2, 710);
+  // ventanas con luz roja
+  for (const wx of [L + 80, R - 230]) {
+    ctx.fillStyle = `rgba(255,${30 + pulse * 30},60,${0.35 + pulse * 0.45})`;
+    ctx.fillRect(wx, GROUND - 420, 150, 200);
+    wpoly([[wx, GROUND - 420], [wx + 150, GROUND - 420], [wx + 150, GROUND - 220], [wx, GROUND - 220], [wx, GROUND - 420]], 6, '#111', 1.5, 720 + wx % 50);
+    wline([[wx + 75, GROUND - 420], [wx + 75, GROUND - 220]], 5, '#111', 1, 730 + wx % 50);
+    wline([[wx, GROUND - 320], [wx + 150, GROUND - 320]], 5, '#111', 1, 740 + wx % 50);
+  }
+  // letrero de neón
+  ctx.save(); ctx.fillStyle = '#120a0d'; ctx.fillRect(x - 330, TOP + 36, 660, 150);
+  ctx.strokeStyle = '#111'; ctx.lineWidth = 6; ctx.strokeRect(x - 330, TOP + 36, 660, 150); ctx.restore();
+  const flick = (t > 6 && t < 6.25) ? 0.3 : 1;   // parpadeo del neón
+  text('Le Club', x, TOP + 118, 120, {
+    font: "'Permanent Marker', cursive", fill: '#ffd1dc', glow: '#ff2d55', blur: 40 * flick, alpha: 0.4 + 0.6 * flick,
+  });
+  for (let i = 0; i < 2; i++) text('Le Club', x, TOP + 118, 120, { font: "'Permanent Marker', cursive", fill: 'rgba(255,45,85,0)', glow: '#ff2d55', blur: 60 * flick });
+  // puerta
+  const dW = 230, dH = 500, dL = x - dW / 2, dT = GROUND - dH;
+  const open = ease(prog(t, T.doorOpen[0], T.doorOpen[1])) * (1 - ease(prog(t, T.doorClose[0], T.doorClose[1])));
+  // interior
+  const g = ctx.createRadialGradient(x, GROUND - 120, 10, x, GROUND - 150, 260);
+  g.addColorStop(0, `rgba(255,40,70,${0.9})`); g.addColorStop(1, '#2a0008');
+  ctx.fillStyle = g; ctx.fillRect(dL, dT, dW, dH);
+  // siluetas bailando adentro
+  if (open > 0.05) {
+    ctx.save(); ctx.beginPath(); ctx.rect(dL, dT, dW, dH); ctx.clip();
+    for (let i = 0; i < 4; i++) {
+      const hx = dL + 35 + i * 52, hy = GROUND - 140 + Math.sin(t * 8 + i * 1.7) * 10;
+      ctx.fillStyle = 'rgba(30,0,8,0.85)';
+      ctx.beginPath(); ctx.arc(hx, hy - 60, 16, 0, 7); ctx.fill();
+      ctx.fillRect(hx - 12, hy - 44, 24, 70);
+      ctx.fillRect(hx - 26 + Math.sin(t * 10 + i) * 8, hy - 90, 6, 50);
+    }
+    ctx.restore();
+  }
+  // hoja de la puerta (se abre hacia la izquierda, en perspectiva)
+  ctx.save();
+  const leafW = dW * (1 - open * 0.85);
+  ctx.fillStyle = '#5a1f2b'; ctx.fillRect(dL, dT, leafW, dH);
+  ctx.strokeStyle = '#111'; ctx.lineWidth = 6; ctx.strokeRect(dL, dT, leafW, dH);
+  ctx.fillStyle = '#d4af37'; ctx.beginPath(); ctx.arc(dL + leafW - 22, GROUND - 150, 7, 0, 7); ctx.fill();
+  ctx.restore();
+  wpoly([[dL - 10, GROUND], [dL - 10, dT - 10], [dL + dW + 10, dT - 10], [dL + dW + 10, GROUND]], 9, '#111', 1.5, 760);
+  // luz que se derrama por la puerta abierta
+  if (open > 0) {
+    ctx.save(); ctx.globalAlpha = open * (0.25 + pulse * 0.2); ctx.fillStyle = '#ff2d55';
+    ctx.beginPath(); ctx.moveTo(dL, GROUND); ctx.lineTo(dL + dW, GROUND); ctx.lineTo(dL + dW + 160, GROUND + 140); ctx.lineTo(dL - 160, GROUND + 140); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  // notas musicales
+  if (t > 5) {
+    for (let i = 0; i < 4; i++) {
+      const k = ((t * 0.6 + i * 0.25) % 1);
+      const a = Math.sin(k * Math.PI) * (open > 0.2 ? 1 : 0.45);
+      text(i % 2 ? '♪' : '♫', x - 260 + i * 170 + Math.sin(k * 6 + i) * 20, TOP - 5 - k * 110, 60, { font: 'serif', fill: '#d81b4a', alpha: a });
+    }
+  }
+  ctx.restore();
+  return { dL, dT, dW, dH, open };
+}
+
+// ---------- render ----------
+function render(t) {
+  BOIL = Math.floor(t * 12);
+  ctx.drawImage(paper, 0, 0);
+  const cam = camX(t);
+
+  // escenario
+  for (const lx of [300, 1100]) { const sx = lx - cam; if (sx > -200 && sx < W + 100) lamp(sx); }
+  const zs = 1650 - cam; if (zs > -200 && zs < W + 200) zonaSign(zs);
+  const doorSX = DOOR_X - cam;
+  let door = null;
+  if (doorSX - 495 < W) door = club(t, doorSX);
+
+  // suelo (línea gruesa como en la referencia)
+  wline([[-20, GROUND], [W * 0.33, GROUND + 1], [W * 0.66, GROUND - 1], [W + 20, GROUND]], 9, '#111', 1.2, 900);
+
+  // Daniela
+  const dx = danX(t) - cam;
+  if (t < T.enter[0]) {
+    drawDaniela(t, dx, GROUND);
+  } else if (t < T.enter[1] + 0.05 && door) {
+    // entra por la puerta: se achica, sube un poco y se pierde en la oscuridad roja
+    const k = ease(prog(t, T.enter[0], T.enter[1]));
+    ctx.save(); ctx.beginPath(); ctx.rect(door.dL, door.dT, door.dW, door.dH + 20); ctx.clip();
+    ctx.globalAlpha = 1 - k * 0.85;
+    drawDaniela(t, doorSX + k * 10, GROUND - k * 40, 1 - k * 0.35);
+    ctx.globalAlpha = k * 0.7; ctx.fillStyle = '#2a0008'; ctx.fillRect(door.dL, door.dT, door.dW, door.dH);
+    ctx.restore();
+    // el pelo/cabeza asomando por encima del marco antes de entrar del todo
+  }
+
+  // efectos
+  const headY = GROUND - 400;
+  burpFX(t, dx + 60, headY + 20);
+  fartFX(t, dx - 10, GROUND - 190);
+
+  // etiqueta con el nombre al inicio
+  const nk = prog(t, 0.3, 0.7) * (1 - prog(t, 2.4, 2.8));
+  if (nk > 0) {
+    ctx.save(); ctx.globalAlpha = nk;
+    text('DANIELA', dx + 10, GROUND - 610, 84, { font: "'Permanent Marker', cursive", fill: '#111', rot: -0.04 });
+    wline([[dx + 20, GROUND - 560], [dx + 12, GROUND - 490]], 6, '#111', 1.5, 950);
+    wline([[dx - 6, GROUND - 512], [dx + 12, GROUND - 486], [dx + 32, GROUND - 508]], 6, '#111', 1.5, 960);
+    ctx.restore();
+  }
+
+  // eructo desde adentro del club
+  const ik = prog(t, T.inBurp, T.inBurp + 1.2);
+  if (ik > 0 && ik < 1 && door) {
+    text('¡BUUURP!', doorSX, GROUND - 260, 110, {
+      rot: 0.08, scale: 0.4 + 0.6 * ease(Math.min(1, ik * 6)), fill: '#f6c443', stroke: '#111', sw: 12,
+      alpha: ik < 0.8 ? 1 : 1 - (ik - 0.8) / 0.2,
+    });
+  }
+
+  // título final
+  const tk = prog(t, T.title, T.title + 0.5);
+  if (tk > 0) {
+    ctx.save(); ctx.globalAlpha = tk * 0.82; ctx.fillStyle = '#111'; ctx.fillRect(0, 960, W, 120); ctx.restore();
+    text('Daniela llegó a Le Club · Zona 4', W / 2, 1022, 66, { font: "'Permanent Marker', cursive", fill: '#fff', alpha: tk });
+  }
+}
+
+// eventos para la pista de sonido
+window.EVENTS = (() => {
+  const steps = []; let last = null;
+  for (let i = 0; i < DURATION * 240; i++) {
+    const t = i / 240; if (!walking(t)) { last = null; continue; }
+    const d = danX(t) + (t > T.enter[0] ? (t - T.enter[0]) * 260 : 0);
+    const n = Math.floor(d / STRIDE);
+    if (last !== null && n !== last) steps.push(t);
+    last = n;
+  }
+  return { steps, T, DURATION };
+})();
+window.render = render;
+window.DURATION = DURATION;
+window.SIZE = [W, H];
+if (!location.search.includes('export')) {
+  document.fonts.ready.then(() => {
+    const t0 = performance.now();
+    const loop = now => { render(((now - t0) / 1000) % (DURATION + 1)); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+  });
+}
+render(0);
+</script>
+</body>
+</html>
